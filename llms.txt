@@ -1,0 +1,177 @@
+# Discord Notify Server
+
+> A lightweight Docker-based Python server that forwards messages to Discord channels via webhooks
+
+## Overview
+
+This service provides a simple HTTP API for sending formatted messages to Discord channels. Messages are routed based on channel configuration and sent as Discord embeds with custom titles and content.
+
+## API Endpoints
+
+### POST /message/<channel>
+
+Send a message to a configured Discord channel.
+
+**Request Body:**
+```json
+{
+  "title": "Message Title",
+  "content": "Message content here"
+}
+```
+
+**Response:**
+- `200`: Message sent successfully
+- `400`: Invalid JSON or missing required fields
+- `404`: Channel not configured
+- `500`: Webhook delivery failed
+
+### GET /health
+
+Health check endpoint.
+
+**Response:**
+```json
+{
+  "status": "healthy"
+}
+```
+
+## Configuration
+
+Create a `routes.yml` file to configure Discord webhook URLs:
+
+```yaml
+routes:
+  general:
+    webhook: "https://discord.com/api/webhooks/YOUR_WEBHOOK_ID/YOUR_WEBHOOK_TOKEN"
+  alerts:
+    webhook: "https://discord.com/api/webhooks/YOUR_WEBHOOK_ID/YOUR_WEBHOOK_TOKEN"
+```
+
+## Python Usage Example
+
+```python
+import requests
+
+# Configuration
+DISCORD_NOTIFY_URL = "http://localhost:3000"  # or your deployed URL
+CHANNEL = "general"
+
+def send_discord_notification(title, content, channel=CHANNEL):
+    """
+    Send a notification to Discord via the discord-notify service.
+
+    Args:
+        title (str): The title of the Discord embed
+        content (str): The main content/description of the message
+        channel (str): The channel name configured in routes.yml
+
+    Returns:
+        bool: True if successful, False otherwise
+    """
+    url = f"{DISCORD_NOTIFY_URL}/message/{channel}"
+    payload = {
+        "title": title,
+        "content": content
+    }
+
+    try:
+        response = requests.post(url, json=payload)
+        response.raise_for_status()
+        print(f"✓ Message sent to #{channel}")
+        return True
+    except requests.exceptions.RequestException as e:
+        print(f"✗ Failed to send message: {e}")
+        return False
+
+# Example usage
+if __name__ == "__main__":
+    # Simple notification
+    send_discord_notification(
+        title="Build Status",
+        content="Production build completed successfully!"
+    )
+
+    # Alert notification
+    send_discord_notification(
+        title="System Alert",
+        content="CPU usage exceeded 90% threshold",
+        channel="alerts"
+    )
+
+    # Error notification with details
+    send_discord_notification(
+        title="Application Error",
+        content="```python\nTraceback (most recent call last):\n  File 'app.py', line 42\n    return process_data()\nValueError: Invalid input format\n```",
+        channel="errors"
+    )
+```
+
+### Integration Example: Monitoring Script
+
+```python
+import requests
+import psutil
+import time
+
+NOTIFY_URL = "http://localhost:3000"
+
+def monitor_system():
+    """Monitor system resources and send alerts to Discord."""
+    while True:
+        cpu_percent = psutil.cpu_percent(interval=1)
+        memory_percent = psutil.virtual_memory().percent
+
+        if cpu_percent > 90:
+            requests.post(
+                f"{NOTIFY_URL}/message/alerts",
+                json={
+                    "title": "High CPU Usage",
+                    "content": f"CPU usage at {cpu_percent}%"
+                }
+            )
+
+        if memory_percent > 85:
+            requests.post(
+                f"{NOTIFY_URL}/message/alerts",
+                json={
+                    "title": "High Memory Usage",
+                    "content": f"Memory usage at {memory_percent}%"
+                }
+            )
+
+        time.sleep(60)
+
+if __name__ == "__main__":
+    monitor_system()
+```
+
+## Docker Deployment
+
+```bash
+# Build and run with Docker Compose
+docker-compose up -d
+
+# The service will be available at http://localhost:3000
+```
+
+## Environment Variables
+
+- `ROUTES_FILE`: Path to routes.yml configuration (default: `/app/routes.yml`)
+- `PORT`: Internal Flask port (default: `5000`)
+
+## Implementation Details
+
+- **Framework**: Flask with CORS support
+- **Language**: Python 3.11
+- **Message Format**: Discord embeds with color `#58B0DF` (5814783)
+- **Port Mapping**: Container port 5000 → Host port 3000 (configurable)
+- **Configuration**: YAML-based route mapping with hot-reload support
+
+## Source Files
+
+- `app.py`: Main Flask application (74 lines)
+- `routes.yml`: Channel webhook configuration
+- `Dockerfile`: Python 3.11-slim container
+- `docker-compose.yml`: Service orchestration
